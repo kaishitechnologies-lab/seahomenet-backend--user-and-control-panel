@@ -37,11 +37,11 @@ const updateUserRole = (req, res) => __awaiter(void 0, void 0, void 0, function*
         const { userId } = req.params;
         const { role } = req.body;
         // Validate role
-        const validRoles = ['user', 'admin', 'company', 'agent', 'furniture_vendor'];
+        const validRoles = ['user', 'admin', 'company', 'agent', 'furniture_vendor', 'marketing'];
         if (!validRoles.includes(role)) {
             return res.status(400).json({
                 success: false,
-                message: 'Invalid role. Must be one of: user, admin, company, agent, furniture_vendor'
+                message: 'Invalid role. Must be one of: user, admin, company, agent, furniture_vendor, marketing'
             });
         }
         const user = yield user_model_1.default.findById(userId);

@@ -1,7 +1,9 @@
+import path from 'path';
 import dotenv from 'dotenv';
 
 // Must load before reading process.env — other modules import this file
 // before app.ts can call dotenv.config().
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 dotenv.config();
 
 // Environment Configuration
@@ -23,7 +25,7 @@ export interface EnvironmentConfig {
 
 // Environment Configuration
 const config: EnvironmentConfig = {
-  NODE_ENV: process.env.NODE_ENV || 'production',
+  NODE_ENV: process.env.NODE_ENV || (process.env.WEBSITE_HOSTNAME ? 'production' : 'development'),
   PORT: parseInt(process.env.PORT || '4500'),
   // Azure App Service sets WEBSITE_HOSTNAME, use 0.0.0.0 for Azure, localhost for local
   HOST: process.env.WEBSITE_HOSTNAME ? '0.0.0.0' : (process.env.HOST || 'localhost'),

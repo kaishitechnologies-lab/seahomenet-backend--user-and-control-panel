@@ -97,10 +97,12 @@ const FurnitureVendorSchema = new mongoose_1.Schema({
         type: String,
         trim: true
     },
-    specialties: [{
+    specialties: [
+        {
             type: String,
             trim: true
-        }],
+        }
+    ],
     website: {
         type: String,
         trim: true
@@ -132,15 +134,15 @@ const FurnitureVendorSchema = new mongoose_1.Schema({
     profileImage: {
         type: String
     },
-    businessImages: [{
+    businessImages: [
+        {
             type: String
-        }]
+        }
+    ]
 }, {
     timestamps: true
 });
-// Indexes for better query performance
-FurnitureVendorSchema.index({ email: 1 });
-FurnitureVendorSchema.index({ businessLicense: 1 });
+// Keep only non-duplicate indexes
 FurnitureVendorSchema.index({ isVerified: 1, isActive: 1 });
 FurnitureVendorSchema.index({ rating: -1 });
 FurnitureVendorSchema.index({ 'address.city': 1 });

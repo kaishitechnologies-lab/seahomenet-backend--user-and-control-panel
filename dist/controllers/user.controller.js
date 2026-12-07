@@ -157,7 +157,7 @@ const generateSeaHomeCredentials = (req, res) => __awaiter(void 0, void 0, void 
 });
 exports.generateSeaHomeCredentials = generateSeaHomeCredentials;
 // Change SeaHome email name
-// Check if Seamail email is available
+// Check if SeaHome email is available
 const checkSeahomeEmailAvailability = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
         const { emailName } = req.body;
@@ -297,14 +297,14 @@ const changeSeaHomeEmail = (req, res) => __awaiter(void 0, void 0, void 0, funct
         if (user.seahomeEmailChanged) {
             return res.status(400).json({
                 success: false,
-                message: 'You can only change your Seamail email once. Your current email is permanent.'
+                message: 'You can only change your SeaHome email once. Your current email is permanent.'
             });
         }
-        // Check if user has a Seamail email
+        // Check if user has a SeaHome email
         if (!user.seahomeEmail) {
             return res.status(400).json({
                 success: false,
-                message: 'You must create a Seamail email first before changing it.'
+                message: 'You must create a SeaHome email first before changing it.'
             });
         }
         const newEmail = `${newEmailName}@seahomenet.com`;

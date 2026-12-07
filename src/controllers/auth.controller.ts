@@ -19,16 +19,31 @@ const normalizeEmail = (raw: unknown): string => {
   return value;
 };
 
-const createTransporter = () => {
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-  if (!user || !pass) return null;
+const isPlaceholderValue = (val: string): boolean => {
+  const lower = val.trim().toLowerCase();
+  return (
+    !lower ||
+    lower.startsWith('your-') ||
+    lower.includes('example.com') ||
+    lower === 'changeme'
+  );
+};
 
-  const isProduction = process.env.NODE_ENV === 'production';
-  const host = process.env.SMTP_HOST;
+const isProductionEnv = (): boolean => config.NODE_ENV === 'production';
+
+const createTransporter = () => {
+  const user = String(process.env.SMTP_USER || '').trim();
+  const pass = String(process.env.SMTP_PASS || '').trim();
+  if (isPlaceholderValue(user) || isPlaceholderValue(pass)) return null;
+
+  const isProduction = isProductionEnv();
+  const host = String(process.env.SMTP_HOST || '').trim();
   const port = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : undefined;
-  const secure = String(process.env.SMTP_SECURE || '').toLowerCase() === 'true';
-  const service = process.env.SMTP_SERVICE;
+  const secure =
+    process.env.SMTP_SECURE !== undefined && process.env.SMTP_SECURE !== ''
+      ? String(process.env.SMTP_SECURE).toLowerCase() === 'true'
+      : port === 465;
+  const service = String(process.env.SMTP_SERVICE || '').trim();
 
   const transportOptions: any = host
     ? {
@@ -184,16 +199,17 @@ export const register = async (req: Request, res: Response) => {
       });
     }
 
-    const existing = await User.findOne({ email: normalizedEmail }).lean();
-    if (existing) {
-      return res.status(400).json({
+    const existing = await User.findOne({ email: normalizedEmail });
+    if (existing && existing.isVerified && !existing.deletedAt) {
+      return res.status(409).json({
         success: false,
-        message: 'Email already exists. Please use a different email or try logging in.'
+        message: 'An account with this email already exists. Please log in.'
       });
     }
 
     const hashed = await bcrypt.hash(password, 10);
     const otp = generateOTP();
+    const otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
 
     let userName = String(name || '').trim();
     if (!userName) {
@@ -201,37 +217,55 @@ export const register = async (req: Request, res: Response) => {
       console.warn('⚠️ Name not provided, using email prefix:', userName);
     }
 
-    const createPayload: any = {
-      email: normalizedEmail,
-      password: hashed,
-      name: userName,
-      role: role || 'user',
-      otp,
-      otpExpiry: new Date(Date.now() + 10 * 60 * 1000),
-      isVerified: false,
-      ...(visaType ? { visaType } : {}),
-      ...(phone ? { phone } : {}),
-      ...(createdByUser ? { createdByUser } : {}),
-    };
+    let user: any;
+    const isReRegistration = Boolean(existing);
 
-    Object.keys(createPayload).forEach((key) => {
-      if (
-        createPayload[key] === undefined ||
-        createPayload[key] === null ||
-        createPayload[key] === ''
-      ) {
-        delete createPayload[key];
-      }
-    });
+    if (existing) {
+      // Allow re-registering an unverified (or soft-deleted) account by refreshing OTP and credentials
+      existing.name = userName;
+      existing.password = hashed;
+      existing.role = (role || existing.role || 'user') as any;
+      existing.otp = otp;
+      existing.otpExpiry = otpExpiry;
+      existing.isVerified = false;
+      existing.deletedAt = undefined;
+      if (visaType) existing.visaType = visaType;
+      if (phone) existing.phone = phone;
+      if (createdByUser) existing.createdByUser = createdByUser;
+      user = await existing.save();
+    } else {
+      const createPayload: any = {
+        email: normalizedEmail,
+        password: hashed,
+        name: userName,
+        role: role || 'user',
+        otp,
+        otpExpiry,
+        isVerified: false,
+        ...(visaType ? { visaType } : {}),
+        ...(phone ? { phone } : {}),
+        ...(createdByUser ? { createdByUser } : {}),
+      };
 
-    const user: any = await User.create(createPayload);
+      Object.keys(createPayload).forEach((key) => {
+        if (
+          createPayload[key] === undefined ||
+          createPayload[key] === null ||
+          createPayload[key] === ''
+        ) {
+          delete createPayload[key];
+        }
+      });
+
+      user = await User.create(createPayload);
+    }
 
     const dbName = mongoose.connection.db?.databaseName || 'sea-home-net';
     const dbHost = mongoose.connection.host || 'localhost';
     const dbPort = mongoose.connection.port || 27017;
 
     console.log('\n' + '='.repeat(70));
-    console.log('✅ USER REGISTERED AND SAVED TO MONGODB');
+    console.log(isReRegistration ? '✅ UNVERIFIED USER REFRESHED IN MONGODB' : '✅ USER REGISTERED AND SAVED TO MONGODB');
     console.log('='.repeat(70));
     console.log(`📧 Email: ${user.email}`);
     console.log(`👤 Name: ${user.name}`);
@@ -242,7 +276,7 @@ export const register = async (req: Request, res: Response) => {
     console.log(`📁 Collection: users`);
     console.log('='.repeat(70));
 
-    if (process.env.NODE_ENV !== 'production') {
+    if (!isProductionEnv()) {
       console.log('\n' + '🔐'.repeat(35));
       console.log('   VERIFICATION CODE (OTP)');
       console.log('🔐'.repeat(35));
@@ -266,28 +300,32 @@ export const register = async (req: Request, res: Response) => {
       await sendOtpToEmail({ email: normalizedEmail, otp, name: userName });
       console.log('✅ OTP email sent successfully');
     } catch (emailErr: any) {
-      console.error('❌ Failed to send OTP email:', emailErr);
+      console.error('❌ Failed to send OTP email:', emailErr?.message || emailErr);
 
-      if (process.env.NODE_ENV !== 'production') {
-        return res.status(201).json({
+      if (!isProductionEnv()) {
+        return res.status(isReRegistration ? 200 : 201).json({
           success: true,
-          message: 'User registered successfully. Data saved to MongoDB. Check MongoDB Compass for verification code.',
+          message:
+            'Account saved, but verification email was not sent because SMTP is not configured in backend/.env. Use the local development code shown on screen or in the server console.',
           data: {
             userId: user._id,
             email: user.email,
             name: user.name,
             role: user.role,
             isVerified: user.isVerified,
+            emailSent: false,
             otp,
             otpExpiry: user.otpExpiry,
           },
         });
       }
 
-      try {
-        await User.deleteOne({ _id: user._id });
-      } catch (cleanupErr) {
-        console.error('⚠️ Failed to cleanup user after email failure:', cleanupErr);
+      if (!isReRegistration) {
+        try {
+          await User.deleteOne({ _id: user._id });
+        } catch (cleanupErr) {
+          console.error('⚠️ Failed to cleanup user after email failure:', cleanupErr);
+        }
       }
 
       return res.status(503).json({
@@ -304,23 +342,24 @@ export const register = async (req: Request, res: Response) => {
 
     const responseData: any = {
       success: true,
-      message: 'User registered successfully. User data saved to MongoDB.',
+      message: 'User registered successfully. Please check your email for the verification code.',
       data: {
         userId: user._id,
         email: user.email,
         name: user.name,
         role: user.role,
         isVerified: user.isVerified,
+        emailSent: true,
       },
       token
     };
 
-    if (process.env.NODE_ENV !== 'production') {
+    if (!isProductionEnv()) {
       responseData.data.otp = otp;
       responseData.data.otpExpiry = user.otpExpiry;
     }
 
-    return res.status(201).json(responseData);
+    return res.status(isReRegistration ? 200 : 201).json(responseData);
   } catch (err: any) {
     console.error('❌ Registration error:', err);
     console.error('❌ Duplicate debug:', {
@@ -394,11 +433,36 @@ export const login = async (req: Request, res: Response) => {
       user.otpExpiry = null;
       await user.save();
     } else if (!user.isVerified && !isPrivilegedRole) {
+      // Refresh OTP if missing or expired, then attempt to deliver it so the user can verify right away
+      const needsNewOtp = !user.otp || !user.otpExpiry || user.otpExpiry < new Date();
+      const otpToSend = needsNewOtp ? generateOTP() : String(user.otp);
+      if (needsNewOtp) {
+        user.otp = otpToSend;
+        user.otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
+        await user.save();
+      }
+
+      let emailSent = false;
+      try {
+        await sendOtpToEmail({ email: user.email, otp: otpToSend, name: user.name });
+        emailSent = true;
+      } catch (emailErr: any) {
+        console.error('❌ Failed to send OTP email during unverified login:', emailErr?.message || emailErr);
+      }
+
+      if (!isProductionEnv()) {
+        console.log(`🔐 [DEV] Unverified login OTP for ${user.email}: ${otpToSend} (emailSent=${emailSent})`);
+      }
+
       return res.status(403).json({
         success: false,
-        message: 'Please verify your email before logging in',
+        message: emailSent
+          ? 'Please verify your email before logging in. A verification code has been sent to your email.'
+          : 'Please verify your email before logging in.',
         code: 'EMAIL_NOT_VERIFIED',
-        email: user.email
+        email: user.email,
+        emailSent,
+        ...(!isProductionEnv() && !emailSent ? { otp: otpToSend } : {}),
       });
     } else if (!user.isVerified && isPrivilegedRole) {
       user.isVerified = true;
@@ -592,11 +656,13 @@ export const resendOtp = async (req: Request, res: Response) => {
     user.otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
     await user.save();
 
+    let emailSent = false;
     try {
       await sendOtpToEmail({ email: normalizedEmail, otp, name: user.name });
+      emailSent = true;
     } catch (error: any) {
-      console.error('❌ Failed to send OTP email on resend:', error);
-      if (process.env.NODE_ENV === 'production') {
+      console.error('❌ Failed to send OTP email on resend:', error?.message || error);
+      if (isProductionEnv()) {
         return res.status(503).json({
           success: false,
           message: 'Could not send verification code. Please try again shortly.'
@@ -604,11 +670,19 @@ export const resendOtp = async (req: Request, res: Response) => {
       }
     }
 
-    if (process.env.NODE_ENV !== 'production') {
-      return res.json({ success: true, message: 'OTP generated', otp });
+    if (!isProductionEnv()) {
+      console.log(`🔐 [DEV] Resend OTP for ${normalizedEmail}: ${otp} (emailSent=${emailSent})`);
+      return res.json({
+        success: true,
+        emailSent,
+        message: emailSent
+          ? 'Verification code sent to your email.'
+          : 'Verification code generated, but email could not be sent (configure SMTP_USER and SMTP_PASS in backend/.env).',
+        otp,
+      });
     }
 
-    return res.json({ success: true, message: 'OTP generated' });
+    return res.json({ success: true, emailSent: true, message: 'Verification code sent to your email.' });
   } catch {
     return res.status(500).json({ success: false, message: 'Failed to process resend OTP' });
   }
@@ -634,11 +708,13 @@ export const verifyOtp = async (req: Request, res: Response) => {
       user.otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
       await user.save();
 
+      let newOtpEmailSent = false;
       try {
         await sendOtpToEmail({ email: normalizedEmail, otp: newOtp, name: user.name });
+        newOtpEmailSent = true;
       } catch (error: any) {
-        console.error('❌ Failed to send new OTP email:', error);
-        if (process.env.NODE_ENV === 'production') {
+        console.error('❌ Failed to send new OTP email:', error?.message || error);
+        if (isProductionEnv()) {
           return res.status(503).json({
             success: false,
             message: 'Invalid or expired OTP. We could not send a new code right now — please try again shortly.',
@@ -647,11 +723,15 @@ export const verifyOtp = async (req: Request, res: Response) => {
         }
       }
 
-      if (process.env.NODE_ENV !== 'production') {
+      if (!isProductionEnv()) {
+        console.log(`🔐 [DEV] Replacement OTP for ${normalizedEmail}: ${newOtp} (emailSent=${newOtpEmailSent})`);
         return res.status(400).json({
           success: false,
-          message: 'Invalid or expired OTP. A new OTP has been sent to your email.',
-          newOtpSent: true,
+          message: newOtpEmailSent
+            ? 'Invalid or expired OTP. A new OTP has been sent to your email.'
+            : 'Invalid or expired OTP. A new verification code was generated (SMTP not configured locally).',
+          newOtpSent: newOtpEmailSent,
+          emailSent: newOtpEmailSent,
           otp: newOtp
         });
       }
@@ -659,7 +739,8 @@ export const verifyOtp = async (req: Request, res: Response) => {
       return res.status(400).json({
         success: false,
         message: 'Invalid or expired OTP. A new OTP has been sent to your email.',
-        newOtpSent: true
+        newOtpSent: true,
+        emailSent: true
       });
     }
 

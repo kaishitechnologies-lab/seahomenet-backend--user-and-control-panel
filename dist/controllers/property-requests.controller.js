@@ -278,10 +278,10 @@ exports.getPropertyRequestsByUser = getPropertyRequestsByUser;
 // Get Property Request Stats
 const getPropertyRequestStats = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        if (!req.user || req.user.role !== 'admin') {
+        if (!req.user || (req.user.role !== 'admin' && req.user.role !== 'marketing')) {
             return res.status(403).json({
                 success: false,
-                message: 'Admin access only'
+                message: 'Admin or Marketing access only'
             });
         }
         const totalRequests = yield property_request_model_1.default.countDocuments();

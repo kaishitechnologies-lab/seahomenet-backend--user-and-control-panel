@@ -16,6 +16,7 @@ exports.getVendorDeliveries = exports.getVendorSettings = exports.getVendorAnaly
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const furniture_vendor_model_1 = __importDefault(require("../models/furniture-vendor.model"));
+const environment_config_1 = __importDefault(require("../config/environment.config"));
 // Register Furniture Vendor
 const registerFurnitureVendor = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
@@ -51,7 +52,7 @@ const registerFurnitureVendor = (req, res) => __awaiter(void 0, void 0, void 0, 
             reviewCount: 0
         });
         // Generate JWT token
-        const token = jsonwebtoken_1.default.sign({ id: vendor._id, role: 'furniture_vendor' }, process.env.JWT_SECRET || '', { expiresIn: '7d' });
+        const token = jsonwebtoken_1.default.sign({ id: vendor._id, role: 'furniture_vendor' }, environment_config_1.default.JWT_SECRET, { expiresIn: '7d' });
         // Remove password from response
         const vendorResponse = vendor.toObject();
         delete vendorResponse.password;
@@ -76,15 +77,14 @@ exports.registerFurnitureVendor = registerFurnitureVendor;
 const loginFurnitureVendor = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
         const { email, password } = req.body;
-        // Find vendor
-        const vendor = yield furniture_vendor_model_1.default.findOne({ email });
+        const normalizedEmail = String(email || '').trim().toLowerCase();
+        const vendor = yield furniture_vendor_model_1.default.findOne({ email: normalizedEmail });
         if (!vendor) {
             return res.status(401).json({
                 success: false,
                 message: 'Invalid credentials'
             });
         }
-        // Check password
         const isPasswordValid = yield bcryptjs_1.default.compare(password, vendor.password);
         if (!isPasswordValid) {
             return res.status(401).json({
@@ -92,9 +92,7 @@ const loginFurnitureVendor = (req, res) => __awaiter(void 0, void 0, void 0, fun
                 message: 'Invalid credentials'
             });
         }
-        // Generate JWT token
-        const token = jsonwebtoken_1.default.sign({ id: vendor._id, role: 'furniture_vendor' }, process.env.JWT_SECRET || '', { expiresIn: '7d' });
-        // Remove password from response
+        const token = jsonwebtoken_1.default.sign({ id: vendor._id, role: 'furniture_vendor' }, environment_config_1.default.JWT_SECRET, { expiresIn: '7d' });
         const vendorResponse = vendor.toObject();
         delete vendorResponse.password;
         res.json({

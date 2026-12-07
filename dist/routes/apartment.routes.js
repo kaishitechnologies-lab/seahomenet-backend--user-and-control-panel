@@ -44,6 +44,33 @@ router.post('/', auth_1.authMiddleware, (req, res, next) => {
         next();
     });
 }, apartment_controller_1.createApartment);
+// Upload images for an existing apartment (used by admin edit modal)
+router.post('/:id/upload-images', auth_1.authMiddleware, (req, res, next) => {
+    upload_1.upload.array('images', 15)(req, res, (err) => {
+        if (err) {
+            console.error('❌ File upload error:', err);
+            let errorMessage = 'File upload failed';
+            if (err.code === 'LIMIT_FILE_SIZE') {
+                errorMessage = 'File too large. Maximum file size is 5MB per image. Please compress or resize your images before uploading.';
+            }
+            else if (err.code === 'LIMIT_FILE_COUNT') {
+                errorMessage = 'Too many files. Maximum 15 images allowed.';
+            }
+            else if (err.code === 'LIMIT_UNEXPECTED_FILE') {
+                errorMessage = 'Unexpected file field. Please use the correct upload field.';
+            }
+            else {
+                errorMessage = err.message || 'File upload failed';
+            }
+            return res.status(400).json({
+                success: false,
+                message: errorMessage,
+                code: err.code
+            });
+        }
+        next();
+    });
+}, apartment_controller_1.uploadApartmentImages);
 router.put('/:id', auth_1.authMiddleware, apartment_controller_1.updateApartment);
 router.put('/:id/reject', auth_1.authMiddleware, apartment_controller_1.rejectApartment);
 router.delete('/:id', auth_1.authMiddleware, apartment_controller_1.softDeleteApartment);

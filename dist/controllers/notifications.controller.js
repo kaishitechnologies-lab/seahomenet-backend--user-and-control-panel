@@ -13,6 +13,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getNotificationStats = exports.deleteNotification = exports.markAllAsRead = exports.markAsRead = exports.getNotificationById = exports.getNotifications = void 0;
+const mongoose_1 = __importDefault(require("mongoose"));
 const notification_model_1 = __importDefault(require("../models/notification.model"));
 const getPagination = (page = 1, limit = 10) => {
     const skip = (page - 1) * limit;
@@ -22,6 +23,13 @@ const getPagination = (page = 1, limit = 10) => {
 const getNotifications = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     var _a;
     try {
+        // If DB is down / auth to Cosmos failed, fail fast (prevents buffering timeouts)
+        if (mongoose_1.default.connection.readyState !== 1) {
+            return res.status(503).json({
+                success: false,
+                message: 'Database connection unavailable. Please try again later.',
+            });
+        }
         const userObj = req.user;
         const userId = (userObj === null || userObj === void 0 ? void 0 : userObj.id) || (userObj === null || userObj === void 0 ? void 0 : userObj.userId) || (userObj === null || userObj === void 0 ? void 0 : userObj._id);
         console.log('🔍 getNotifications called:', {

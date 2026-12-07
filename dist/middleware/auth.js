@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.requireRole = exports.isAdminOrAgent = exports.isAdmin = exports.optionalAuth = exports.authMiddleware = void 0;
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
+const environment_config_1 = __importDefault(require("../config/environment.config"));
 const authMiddleware = (req, res, next) => {
     try {
         const authHeader = req.headers.authorization;
@@ -16,7 +17,7 @@ const authMiddleware = (req, res, next) => {
             return;
         }
         const token = authHeader.substring(7);
-        const decoded = jsonwebtoken_1.default.verify(token, process.env.JWT_SECRET || 'fallback_secret');
+        const decoded = jsonwebtoken_1.default.verify(token, environment_config_1.default.JWT_SECRET);
         // Normalize the decoded token - handle both 'type' and 'role' fields
         // If token has 'type' field (from furniture vendor login), map it to 'role'
         if (decoded.type && !decoded.role) {
@@ -49,7 +50,7 @@ const optionalAuth = (req, res, next) => {
         if (authHeader && authHeader.startsWith('Bearer ')) {
             const token = authHeader.substring(7);
             try {
-                const decoded = jsonwebtoken_1.default.verify(token, process.env.JWT_SECRET || 'fallback_secret');
+                const decoded = jsonwebtoken_1.default.verify(token, environment_config_1.default.JWT_SECRET);
                 // Normalize the decoded token - handle both 'type' and 'role' fields
                 if (decoded.type && !decoded.role) {
                     decoded.role = decoded.type;

@@ -11,7 +11,7 @@ router.get('/user', auth_1.authMiddleware, homepage_property_request_controller_
 router.delete('/user/:id', auth_1.authMiddleware, homepage_property_request_controller_1.deleteUserHomepagePropertyRequest);
 // Protected routes - Admin only
 router.use(auth_1.authMiddleware);
-router.use(auth_1.isAdmin);
+router.use((0, auth_1.requireRole)(['admin', 'marketing']));
 // Admin routes
 router.get('/', homepage_property_request_controller_1.getAllHomepagePropertyRequests);
 router.get('/stats', homepage_property_request_controller_1.getHomepagePropertyRequestStats);

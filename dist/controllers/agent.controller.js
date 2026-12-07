@@ -20,6 +20,7 @@ const user_model_1 = __importDefault(require("../models/user.model"));
 const property_request_model_1 = __importDefault(require("../models/property-request.model"));
 const homepage_property_request_model_1 = __importDefault(require("../models/homepage-property-request.model"));
 const uploadToAzure_1 = require("../utils/uploadToAzure");
+const googleSheetsWebhook_1 = require("../integrations/googleSheetsWebhook");
 // Agent registration
 const agentRegister = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
@@ -780,7 +781,7 @@ const getClientsByAgentId = (req, res) => __awaiter(void 0, void 0, void 0, func
 exports.getClientsByAgentId = getClientsByAgentId;
 // Create client user account (for agent)
 const createClientAccount = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
-    var _a, _b;
+    var _a, _b, _c, _d, _e, _f;
     try {
         const user = req.user;
         const agentId = (user === null || user === void 0 ? void 0 : user.userId) || (user === null || user === void 0 ? void 0 : user.id) || (user === null || user === void 0 ? void 0 : user._id);
@@ -842,26 +843,42 @@ const createClientAccount = (req, res) => __awaiter(void 0, void 0, void 0, func
             clientStatus: 'pending' // Default status for new clients
         });
         yield clientUser.save();
+        // Mongoose typing: in this project, Document._id is inferred as unknown in some places.
+        // Normalize it once so the rest of this function is type-safe for tsc.
+        const clientUserId = clientUser._id;
+        // Optional: append to Google Sheet via webhook (do not block response if it fails)
+        (0, googleSheetsWebhook_1.appendClientToGoogleSheet)({
+            agentId: agentIdString,
+            clientId: (_b = (_a = clientUserId === null || clientUserId === void 0 ? void 0 : clientUserId.toString) === null || _a === void 0 ? void 0 : _a.call(clientUserId)) !== null && _b !== void 0 ? _b : String(clientUserId),
+            name: clientUser.name,
+            email: clientUser.email,
+            phone: clientUser.phone || '',
+            visaType: clientUser.visaType || '',
+            createdAt: clientUser.createdAt ? new Date(clientUser.createdAt).toISOString() : new Date().toISOString(),
+        }).catch(() => { });
         // Verify the client was saved with correct createdByAgent
-        const savedClient = yield user_model_1.default.findById(clientUser._id).select('createdByAgent name email role').lean();
+        const savedClientRaw = yield user_model_1.default.findById(clientUserId)
+            .select('createdByAgent name email role')
+            .lean();
+        const savedClient = savedClientRaw;
         console.log('✅ Client saved with createdByAgent:', {
             clientId: savedClient === null || savedClient === void 0 ? void 0 : savedClient._id,
             createdByAgent: savedClient === null || savedClient === void 0 ? void 0 : savedClient.createdByAgent,
             createdByAgentType: typeof (savedClient === null || savedClient === void 0 ? void 0 : savedClient.createdByAgent),
-            createdByAgentString: (_a = savedClient === null || savedClient === void 0 ? void 0 : savedClient.createdByAgent) === null || _a === void 0 ? void 0 : _a.toString(),
+            createdByAgentString: (_d = (_c = savedClient === null || savedClient === void 0 ? void 0 : savedClient.createdByAgent) === null || _c === void 0 ? void 0 : _c.toString) === null || _d === void 0 ? void 0 : _d.call(_c),
             name: savedClient === null || savedClient === void 0 ? void 0 : savedClient.name,
             email: savedClient === null || savedClient === void 0 ? void 0 : savedClient.email,
             role: savedClient === null || savedClient === void 0 ? void 0 : savedClient.role,
             agentIdUsed: agentIdString,
             agentIdOriginal: agentId,
-            matchesAgentId: ((_b = savedClient === null || savedClient === void 0 ? void 0 : savedClient.createdByAgent) === null || _b === void 0 ? void 0 : _b.toString()) === agentIdString
+            matchesAgentId: ((_f = (_e = savedClient === null || savedClient === void 0 ? void 0 : savedClient.createdByAgent) === null || _e === void 0 ? void 0 : _e.toString) === null || _f === void 0 ? void 0 : _f.call(_e)) === agentIdString
         });
         // Also verify we can query it back immediately
         try {
             const verifyQuery = yield user_model_1.default.find({
                 createdByAgent: agentIdString,
                 role: 'user',
-                _id: clientUser._id
+                _id: clientUserId
             }).select('_id name email createdByAgent').lean();
             console.log(`🔍 Verification query found ${verifyQuery.length} client(s) immediately after save`);
             if (verifyQuery.length === 0) {
@@ -877,7 +894,7 @@ const createClientAccount = (req, res) => __awaiter(void 0, void 0, void 0, func
             success: true,
             message: 'Client account created successfully',
             data: {
-                _id: clientUser._id,
+                _id: clientUserId,
                 name: clientUser.name,
                 email: clientUser.email,
                 phone: clientUser.phone || '',

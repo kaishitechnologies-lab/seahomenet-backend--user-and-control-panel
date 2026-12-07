@@ -22,7 +22,7 @@ const countApartments = () => __awaiter(void 0, void 0, void 0, function* () {
     try {
         console.log('🔍 Counting apartments in database...\n');
         // Connect to database
-        const mongoURI = environment_config_1.default.MONGO_URI || 'mongodb://localhost:27017/sea-home-net';
+        const mongoURI = environment_config_1.default.MONGO_URI || 'mongodb://127.0.0.1:27017';
         console.log('🔧 Connecting to MongoDB...');
         const connectionOptions = {
             dbName: environment_config_1.default.DB_NAME,

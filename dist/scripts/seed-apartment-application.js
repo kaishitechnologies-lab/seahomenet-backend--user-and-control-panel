@@ -21,41 +21,45 @@ function run() {
         try {
             yield (0, db_config_1.default)();
             const testUserId = new mongoose_1.default.Types.ObjectId('689de707fb4199322c329a05');
-            const testApartmentId = new mongoose_1.default.Types.ObjectId('689fa5a59c9dfc206acc2622');
+            const testApartmentId = new mongoose_1.default.Types.ObjectId('69cdea414dbc4ddbcceac084');
             const doc = yield apartment_application_model_1.default.create({
                 user: testUserId,
                 apartment: testApartmentId,
-                status: 'submitted',
+                status: 'pending',
                 personalInfo: {
-                    desiredMoveInDate: '2025-09-01',
+                    desiredMoveInDate: new Date('2025-09-01'),
                     firstName: 'Test',
                     lastName: 'Applicant',
                     email: 'test.applicant@example.com',
                     phone: '+81-90-0000-0000',
-                    currentAddress: 'Tokyo, Japan'
+                    currentAddress: 'Tokyo, Japan',
                 },
                 employmentInfo: {
                     occupation: 'Engineer',
                     companyName: 'Test Corp',
-                    monthlySalary: 500000
+                    monthlySalary: 500000,
                 },
                 emergencyContactJapan: {
                     name: 'Taro Yamada',
                     relationship: 'Friend',
-                    phone: '+81-80-1111-2222'
+                    phone: '+81-80-1111-2222',
                 },
                 emergencyContactHomeCountry: {
                     name: 'Home Contact',
                     relationship: 'Parent',
-                    phone: '+1-555-123-4567'
+                    phone: '+1-555-123-4567',
                 },
                 documents: {
                     residentCard: [{ name: 'resident-card.jpg' }],
-                    passport: [{ name: 'passport.jpg' }]
-                }
+                    passport: [{ name: 'passport.jpg' }],
+                },
+                trackingStage: 'application_taken',
+                managementCompanyStatus: 'pending',
+                guaranteeCompanyStatus: 'pending',
+                contractCancelled: false,
             });
             console.log('✅ Inserted test apartment application with _id:', ((_b = (_a = doc._id) === null || _a === void 0 ? void 0 : _a.toString) === null || _b === void 0 ? void 0 : _b.call(_a)) || String(doc._id));
-            console.log('DB:', ((_e = (_d = (_c = mongoose_1.default.connection.client) === null || _c === void 0 ? void 0 : _c.s) === null || _d === void 0 ? void 0 : _d.options) === null || _e === void 0 ? void 0 : _e.dbName) || 'sea-home-net');
+            console.log('DB:', ((_e = (_d = (_c = mongoose_1.default.connection.client) === null || _c === void 0 ? void 0 : _c.s) === null || _d === void 0 ? void 0 : _d.options) === null || _e === void 0 ? void 0 : _e.dbName) || 'sea-home-net-db');
             console.log('Collection: apartmentapplications');
         }
         catch (err) {

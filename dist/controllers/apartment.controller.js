@@ -19,7 +19,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.markAsFeatured = exports.getCompanyProperties = exports.testApartmentConnection = exports.getApartmentCount = exports.getAllApartmentsForAdmin = exports.getMyLentApartments = exports.getFeaturedApartments = exports.rejectApartment = exports.softDeleteApartment = exports.updateApartment = exports.createApartment = exports.getApartmentById = exports.getPublicApartments = void 0;
+exports.markAsFeatured = exports.getCompanyProperties = exports.testApartmentConnection = exports.getApartmentCount = exports.getAllApartmentsForAdmin = exports.getMyLentApartments = exports.getFeaturedApartments = exports.rejectApartment = exports.softDeleteApartment = exports.uploadApartmentImages = exports.updateApartment = exports.createApartment = exports.getApartmentById = exports.getPublicApartments = void 0;
 const mongoose_1 = __importDefault(require("mongoose"));
 const apartment_model_1 = __importDefault(require("../models/apartment.model"));
 const user_model_1 = __importDefault(require("../models/user.model"));
@@ -836,6 +836,36 @@ const updateApartment = (req, res) => __awaiter(void 0, void 0, void 0, function
     }
 });
 exports.updateApartment = updateApartment;
+// Upload apartment images (returns uploaded URLs; does not mutate apartment until client saves)
+const uploadApartmentImages = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a, _b, _c;
+    try {
+        const { id } = req.params;
+        const apartment = yield apartment_model_1.default.findById(id);
+        if (!apartment || apartment.deletedAt) {
+            return res.status(404).json({ success: false, message: 'Apartment not found' });
+        }
+        // Check permission (admin or owning company)
+        if (((_a = req.user) === null || _a === void 0 ? void 0 : _a.role) !== 'admin' && ((_b = apartment.company) === null || _b === void 0 ? void 0 : _b.toString()) !== ((_c = req.user) === null || _c === void 0 ? void 0 : _c.id)) {
+            return res.status(403).json({ success: false, message: 'Unauthorized' });
+        }
+        const files = (req.files || []);
+        if (!files || files.length < 1 || files.length > 15) {
+            return res.status(400).json({ success: false, message: 'Upload 1 to 15 images only' });
+        }
+        const imageUrls = yield Promise.all(files.map((file) => (0, uploadToAzure_1.uploadToAzure)(file.buffer, file.originalname, file.mimetype, 'apartments')));
+        return res.json({
+            success: true,
+            message: 'Images uploaded',
+            data: imageUrls,
+        });
+    }
+    catch (err) {
+        console.error('❌ uploadApartmentImages error:', err);
+        return res.status(500).json({ success: false, message: 'Image upload failed' });
+    }
+});
+exports.uploadApartmentImages = uploadApartmentImages;
 const softDeleteApartment = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     var _a;
     try {
@@ -888,15 +918,26 @@ const getMyLentApartments = (req, res) => __awaiter(void 0, void 0, void 0, func
         const userId = (_a = req.user) === null || _a === void 0 ? void 0 : _a.id;
         if (!userId)
             return res.status(401).json({ success: false, message: 'Unauthorized' });
-        // NOTE: Don't use .sort() here as Cosmos DB requires indexes for sorting
-        // We'll sort in code after fetching
-        let apartments = yield apartment_model_1.default.find({
-            company: userId,
-            deletedAt: null
-        })
-            .populate('company', 'name email phone')
-            .lean()
-            .exec();
+        // Cosmos/Mongo API can be picky with null filtering (deletedAt: null).
+        // Fetch by company only and filter deleted records in code.
+        // Also support company stored as string or ObjectId.
+        const companyMatches = [{ company: userId }];
+        if (mongoose_1.default.Types.ObjectId.isValid(userId)) {
+            companyMatches.push({ company: new mongoose_1.default.Types.ObjectId(userId) });
+        }
+        let apartments = [];
+        try {
+            apartments = yield apartment_model_1.default.find({ $or: companyMatches })
+                .lean()
+                .exec();
+        }
+        catch (queryErr) {
+            console.error('getMyLentApartments query error:', queryErr);
+            // fallback: try without $or (some Cosmos setups are strict)
+            apartments = yield apartment_model_1.default.find({ company: userId }).lean().exec();
+        }
+        // Filter out deleted apartments in code (keep if deletedAt is null/undefined)
+        apartments = (apartments || []).filter((apt) => (apt === null || apt === void 0 ? void 0 : apt.deletedAt) === null || typeof (apt === null || apt === void 0 ? void 0 : apt.deletedAt) === 'undefined');
         // Sort by createdAt in code (newest first)
         apartments.sort((a, b) => {
             const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;

@@ -7,6 +7,8 @@ const express_1 = __importDefault(require("express"));
 const dotenv_1 = __importDefault(require("dotenv"));
 const cors_1 = __importDefault(require("cors"));
 const db_config_1 = __importDefault(require("./config/db.config"));
+const db_config_2 = require("./config/db.config");
+const mongoose_1 = __importDefault(require("mongoose"));
 const environment_config_1 = __importDefault(require("./config/environment.config"));
 const user_routes_1 = __importDefault(require("./routes/user.routes"));
 const auth_routes_1 = __importDefault(require("./routes/auth.routes"));
@@ -21,8 +23,6 @@ const property_requests_routes_1 = __importDefault(require("./routes/property-re
 const homepage_property_requests_routes_1 = __importDefault(require("./routes/homepage-property-requests.routes"));
 const notifications_routes_1 = __importDefault(require("./routes/notifications.routes"));
 const communications_routes_1 = __importDefault(require("./routes/communications.routes"));
-const chatspot_routes_1 = __importDefault(require("./routes/chatspot.routes"));
-const chatspot_auth_routes_1 = __importDefault(require("./routes/chatspot-auth.routes"));
 const furniture_vendors_routes_1 = __importDefault(require("./routes/furniture-vendors.routes"));
 const furniture_routes_1 = __importDefault(require("./routes/furniture.routes"));
 const agent_routes_1 = __importDefault(require("./routes/agent.routes"));
@@ -31,6 +31,7 @@ const payment_routes_1 = __importDefault(require("./routes/payment.routes"));
 const blog_posts_routes_1 = __importDefault(require("./routes/blog-posts.routes"));
 const memory_notes_routes_1 = __importDefault(require("./routes/memory-notes.routes"));
 const testimonials_routes_1 = __importDefault(require("./routes/testimonials.routes"));
+const marketing_routes_1 = __importDefault(require("./routes/marketing.routes"));
 dotenv_1.default.config();
 (0, db_config_1.default)();
 const app = (0, express_1.default)();
@@ -40,6 +41,7 @@ const allowedOrigins = [
     'https://seahomenet.com',
     'https://www.seahomenet.com',
     'https://ashy-sky-0e1fdde00.6.azurestaticapps.net',
+    'https://blue-field-0aab21800.6.azurestaticapps.net',
     environment_config_1.default.FRONTEND_URL,
     environment_config_1.default.BACKEND_URL
 ].filter(Boolean);
@@ -90,13 +92,15 @@ app.use((req, res, next) => {
 });
 // Health check endpoint
 app.get('/api/health', (req, res) => {
+    var _a;
+    const dbStatus = (0, db_config_2.getDbStatus)();
     res.json({
         status: 'OK',
         message: 'SeaHome Net Backend is running',
         environment: environment_config_1.default.NODE_ENV,
         frontendUrl: environment_config_1.default.FRONTEND_URL,
         backendUrl: environment_config_1.default.BACKEND_URL,
-        database: 'Local MongoDB',
+        database: Object.assign({ provider: (environment_config_1.default.AZURE_COSMOS_DB_CONNECTION_STRING || ((_a = environment_config_1.default.MONGO_URI) === null || _a === void 0 ? void 0 : _a.includes('cosmos.azure.com'))) ? 'Azure Cosmos DB (Mongo API)' : 'MongoDB' }, dbStatus),
         timestamp: new Date().toISOString(),
         version: process.env.npm_package_version || '1.0.0'
     });
@@ -104,6 +108,27 @@ app.get('/api/health', (req, res) => {
 // Health check endpoint for monitoring
 app.get('/health', (req, res) => {
     res.status(200).send('OK');
+});
+// Global DB guard for Azure/Cosmos outages:
+// When DB is disconnected, many controllers would otherwise throw 500s or time out.
+// Return 503 quickly for DB-dependent routes.
+app.use((req, res, next) => {
+    if (!req.path.startsWith('/api/'))
+        return next();
+    // Allow health checks even when DB is down
+    if (req.path === '/api/health' || req.path === '/health')
+        return next();
+    // Auth routes already do their own DB checks / can return meaningful errors.
+    if (req.path.startsWith('/api/auth'))
+        return next();
+    // If DB isn't connected, fail fast
+    if (mongoose_1.default.connection.readyState !== 1) {
+        return res.status(503).json({
+            success: false,
+            message: 'Database connection unavailable. Please try again later.',
+        });
+    }
+    return next();
 });
 // API Routes
 app.use('/api/auth', auth_routes_1.default);
@@ -120,8 +145,6 @@ app.use('/api/property-requests', property_requests_routes_1.default);
 app.use('/api/homepage-property-requests', homepage_property_requests_routes_1.default);
 app.use('/api/notifications', notifications_routes_1.default);
 app.use('/api/communications', communications_routes_1.default);
-app.use('/api/chatspot-auth', chatspot_auth_routes_1.default);
-app.use('/api/chatspot', chatspot_routes_1.default);
 app.use('/api/furniture-vendors', furniture_vendors_routes_1.default);
 app.use('/api/furniture', furniture_routes_1.default);
 app.use('/api/agent', agent_routes_1.default);
@@ -129,6 +152,7 @@ app.use('/api/payments', payment_routes_1.default);
 app.use('/api/blog-posts', blog_posts_routes_1.default);
 app.use('/api/memory-notes', memory_notes_routes_1.default);
 app.use('/api/testimonials', testimonials_routes_1.default);
+app.use('/api/marketing', marketing_routes_1.default);
 // Error handling middleware
 app.use((err, req, res, next) => {
     console.error('❌ Error:', {
@@ -162,11 +186,7 @@ app.use('*', (req, res) => {
             path: req.path,
             originalUrl: req.originalUrl,
             url: req.url,
-            registeredRoutes: [
-                '/api/chatspot/messages (POST)',
-                '/api/chatspot/conversations (GET)',
-                '/api/chatspot/users (GET)'
-            ]
+            registeredRoutes: []
         });
     }
     res.status(404).json({

@@ -24,7 +24,7 @@ dotenv_1.default.config();
 const testBlogPosts = () => __awaiter(void 0, void 0, void 0, function* () {
     try {
         // Connect to database
-        const mongoURI = environment_config_1.default.MONGO_URI || 'mongodb://localhost:27017/sea-home-net';
+        const mongoURI = environment_config_1.default.MONGO_URI || 'mongodb://127.0.0.1:27017';
         console.log('🔧 Connecting to MongoDB...');
         yield mongoose_1.default.connect(mongoURI, {
             dbName: environment_config_1.default.DB_NAME,

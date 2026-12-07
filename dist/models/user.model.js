@@ -36,13 +36,17 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const mongoose_1 = __importStar(require("mongoose"));
 const UserSchema = new mongoose_1.Schema({
     name: { type: String, required: true },
-    email: { type: String, required: true, unique: true },
+    email: { type: String, required: true, unique: true, trim: true, lowercase: true },
     password: { type: String, required: true },
-    role: { type: String, enum: ['user', 'company', 'admin', 'agent', 'furniture_vendor'], default: 'user' },
-    visaType: String,
-    phone: String,
+    role: {
+        type: String,
+        enum: ['user', 'company', 'admin', 'agent', 'furniture_vendor', 'marketing'],
+        default: 'user',
+    },
+    visaType: { type: String },
+    phone: { type: String },
     avatar: { type: String, default: null },
-    seahomeEmail: { type: String, default: null, unique: true, sparse: true },
+    seahomeEmail: { type: String, trim: true, lowercase: true, default: undefined },
     seahomeId: { type: String, default: null, unique: false },
     seahomeEmailChanged: { type: Boolean, default: false },
     deletedAt: { type: Date, default: null },
@@ -54,7 +58,12 @@ const UserSchema = new mongoose_1.Schema({
     phoneVerified: { type: Boolean, default: false },
     phoneOtp: { type: String, default: null },
     phoneOtpExpiry: { type: Date, default: null },
-    createdByAgent: { type: mongoose_1.Schema.Types.ObjectId, ref: 'User', default: null },
-    clientStatus: { type: String, enum: ['pending', 'in-progress', 'done'], default: 'pending' },
+    createdByAgent: { type: mongoose_1.Schema.Types.Mixed, ref: 'User', default: null },
+    createdByUser: { type: String, default: null },
+    clientStatus: {
+        type: String,
+        enum: ['pending', 'in-progress', 'done'],
+        default: 'pending',
+    },
 }, { timestamps: true });
-exports.default = mongoose_1.default.model('User', UserSchema);
+exports.default = mongoose_1.default.models.User || mongoose_1.default.model('User', UserSchema);

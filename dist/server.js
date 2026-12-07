@@ -1,4 +1,13 @@
 "use strict";
+var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
+    function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
+    return new (P || (P = Promise))(function (resolve, reject) {
+        function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
+        function rejected(value) { try { step(generator["throw"](value)); } catch (e) { reject(e); } }
+        function step(result) { result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected); }
+        step((generator = generator.apply(thisArg, _arguments || [])).next());
+    });
+};
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -9,31 +18,50 @@ const app_1 = __importDefault(require("./app"));
 const socket_io_1 = require("socket.io");
 const socket_1 = require("./utils/socket");
 const environment_config_1 = __importDefault(require("./config/environment.config"));
+const mongoose_1 = __importDefault(require("mongoose"));
+// Log unhandled errors
+process.on('unhandledRejection', (reason) => {
+    console.error('❌ Unhandled Promise Rejection:', reason);
+});
+process.on('uncaughtException', (err) => {
+    console.error('❌ Uncaught Exception:', (err === null || err === void 0 ? void 0 : err.message) || err);
+    console.error(err === null || err === void 0 ? void 0 : err.stack);
+});
 // Create HTTP server
 const server = http_1.default.createServer(app_1.default);
+// Allowed frontend origins
+const allowedOrigins = [
+    'http://localhost:3001',
+    'https://blue-field-0aab21800.6.azurestaticapps.net',
+    'http://192.168.11.68:3001',
+    'https://seahomenet.com',
+    'https://www.seahomenet.com',
+    environment_config_1.default.FRONTEND_URL,
+].filter(Boolean);
 // Create Socket.IO server with CORS
 exports.io = new socket_io_1.Server(server, {
     cors: {
-        origin: [
-            'http://localhost:3000',
-            'https://seahomenet.com',
-            'https://www.seahomenet.com',
-            environment_config_1.default.FRONTEND_URL,
-            environment_config_1.default.BACKEND_URL
-        ].filter(Boolean),
+        origin: (origin, callback) => {
+            // allow non-browser requests or requests without origin
+            if (!origin)
+                return callback(null, true);
+            if (allowedOrigins.includes(origin)) {
+                return callback(null, true);
+            }
+            console.error(`❌ Socket.IO CORS blocked origin: ${origin}`);
+            return callback(new Error('Not allowed by Socket.IO CORS'));
+        },
         credentials: true,
-        methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']
+        methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
     },
-    transports: ['websocket', 'polling']
+    transports: ['websocket', 'polling'],
 });
-// Set Socket.IO instance globally (for getSocketIO usage)
+// Set Socket.IO instance globally
 (0, socket_1.setSocketIO)(exports.io);
-// Handle Socket.IO connections and room logic
+// Handle Socket.IO connections
 exports.io.on('connection', (socket) => {
     console.log('🔌 New client connected:', socket.id);
-    // Listen for join event from client
     socket.on('join', (data) => {
-        // Handle both object format and string format
         if (typeof data === 'string') {
             socket.join(data);
             console.log(`👤 User joined room: ${data}`);
@@ -46,16 +74,15 @@ exports.io.on('connection', (socket) => {
             console.log(`👤 User joined rooms: ${userRoom}, ${roleRoom}`);
         }
     });
-    // Also handle direct room join
     socket.on('join_room', (room) => {
         socket.join(room);
         console.log(`👤 User joined room directly: ${room}`);
     });
-    // Handle property requests room join
     socket.on('join_property_requests', (data) => {
         if (typeof data === 'string') {
-            socket.join(`property_requests_${data}`);
-            console.log(`👤 User joined property requests room: property_requests_${data}`);
+            const room = `property_requests_${data}`;
+            socket.join(room);
+            console.log(`👤 User joined property requests room: ${room}`);
         }
         else {
             const room = `property_requests_${data.userId}`;
@@ -67,23 +94,57 @@ exports.io.on('connection', (socket) => {
         console.log('🔌 Client disconnected:', socket.id);
     });
 });
-// Start the server
-// Azure App Service requires binding to 0.0.0.0 and using PORT from environment
-const port = parseInt(process.env.PORT || String(environment_config_1.default.PORT), 10);
-const host = process.env.WEBSITE_HOSTNAME ? '0.0.0.0' : environment_config_1.default.HOST;
+// Azure App Service requires binding to 0.0.0.0
+const port = parseInt(process.env.PORT || String(environment_config_1.default.PORT || 5000), 10);
+const host = process.env.WEBSITE_HOSTNAME ? '0.0.0.0' : '0.0.0.0';
 server.listen(port, host, () => {
     console.log('🚀 SeaHome Net Backend Server Started');
     console.log(`📍 Environment: ${environment_config_1.default.NODE_ENV}`);
     console.log(`🌐 Server running on: http://${host}:${port}`);
     console.log(`🔌 Socket.IO enabled on: ws://${host}:${port}`);
     console.log(`🎨 Frontend URL: ${environment_config_1.default.FRONTEND_URL}`);
-    console.log(`🔧 Backend URL: ${environment_config_1.default.BACKEND_URL}`);
+    console.log(`🔧 Allowed origins:`, allowedOrigins);
     if (process.env.WEBSITE_HOSTNAME) {
-        console.log('☁️  Azure App Service mode');
+        console.log('☁️ Azure App Service mode');
         console.log(`🌍 Website Hostname: ${process.env.WEBSITE_HOSTNAME}`);
     }
     else {
         console.log('🏠 Local development mode');
+    }
+});
+// Graceful shutdown helper
+let isShuttingDown = false;
+const shutdown = (reason, after) => __awaiter(void 0, void 0, void 0, function* () {
+    if (isShuttingDown)
+        return;
+    isShuttingDown = true;
+    try {
+        console.log(`🛑 ${reason} received, shutting down gracefully`);
+        try {
+            exports.io.close();
+        }
+        catch (e) {
+            // ignore
+        }
+        yield new Promise((resolve) => {
+            server.close(() => {
+                console.log('✅ HTTP server closed');
+                resolve();
+            });
+        });
+        try {
+            if (mongoose_1.default.connection.readyState !== 0) {
+                yield mongoose_1.default.connection.close(false);
+                console.log('✅ MongoDB connection closed');
+            }
+        }
+        catch (e) {
+            console.warn('⚠️ Error closing MongoDB connection:', (e === null || e === void 0 ? void 0 : e.message) || e);
+        }
+    }
+    finally {
+        if (after)
+            after();
     }
 });
 // Handle server errors
@@ -105,18 +166,7 @@ server.on('error', (error) => {
             throw error;
     }
 });
-// Graceful shutdown handling
-process.on('SIGTERM', () => {
-    console.log('🛑 SIGTERM received, shutting down gracefully');
-    server.close(() => {
-        console.log('✅ Server closed');
-        process.exit(0);
-    });
-});
-process.on('SIGINT', () => {
-    console.log('🛑 SIGINT received, shutting down gracefully');
-    server.close(() => {
-        console.log('✅ Server closed');
-        process.exit(0);
-    });
-});
+// Graceful shutdown signals
+process.on('SIGTERM', () => shutdown('SIGTERM', () => process.exit(0)));
+process.on('SIGINT', () => shutdown('SIGINT', () => process.exit(0)));
+process.once('SIGUSR2', () => shutdown('SIGUSR2', () => process.kill(process.pid, 'SIGUSR2')));

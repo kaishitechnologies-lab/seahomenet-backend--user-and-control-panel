@@ -77,8 +77,8 @@ exports.createInquiry = createInquiry;
 // };
 const getAllInquiries = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        if (!req.user || req.user.role !== 'admin') {
-            return res.status(403).json({ message: 'Admin access only' });
+        if (!req.user || (req.user.role !== 'admin' && req.user.role !== 'marketing')) {
+            return res.status(403).json({ message: 'Admin or Marketing access only' });
         }
         const { status } = req.query;
         const { page, limit, skip } = getPagination(req);
@@ -277,8 +277,8 @@ exports.deleteInquiry = deleteInquiry;
 // Get Inquiry Analytics (Admin)
 const getInquiryAnalytics = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        if (!req.user || req.user.role !== 'admin') {
-            return res.status(403).json({ success: false, message: 'Admin access only' });
+        if (!req.user || (req.user.role !== 'admin' && req.user.role !== 'marketing')) {
+            return res.status(403).json({ success: false, message: 'Admin or Marketing access only' });
         }
         const totalInquiries = yield inquiry_model_1.default.countDocuments({ deletedAt: null });
         const pendingInquiries = yield inquiry_model_1.default.countDocuments({ status: 'pending', deletedAt: null });

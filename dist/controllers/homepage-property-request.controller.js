@@ -19,6 +19,7 @@ const homepage_property_request_model_1 = __importDefault(require("../models/hom
 const user_model_1 = __importDefault(require("../models/user.model"));
 const notification_model_1 = __importDefault(require("../models/notification.model"));
 const socket_1 = require("../utils/socket");
+const environment_config_1 = __importDefault(require("../config/environment.config"));
 // Create a new homepage property request
 const createHomepagePropertyRequest = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     var _a;
@@ -100,7 +101,7 @@ const createHomepagePropertyRequest = (req, res) => __awaiter(void 0, void 0, vo
                 if (authHeader && authHeader.startsWith('Bearer ')) {
                     try {
                         const token = authHeader.substring(7);
-                        const decoded = jsonwebtoken_1.default.verify(token, process.env.JWT_SECRET || 'dev-secret-key');
+                        const decoded = jsonwebtoken_1.default.verify(token, environment_config_1.default.JWT_SECRET);
                         if (decoded && decoded.role === 'agent') {
                             const agent = yield user_model_1.default.findById(decoded.id);
                             if (agent && agent.role === 'agent') {
@@ -266,8 +267,12 @@ exports.getUserHomepagePropertyRequests = getUserHomepagePropertyRequests;
 // Get all homepage property requests (Admin only)
 const getAllHomepagePropertyRequests = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const { page = 1, limit = 10, status, city, source } = req.query;
-        const skip = (Number(page) - 1) * Number(limit);
+        const { page = 1, limit, status, city, source } = req.query;
+        // Default was 10 which caused the admin UI to only ever show 10.
+        // Allow higher limits but clamp to protect the DB.
+        const limitNumRaw = typeof limit === 'undefined' ? 1000 : Number(limit);
+        const limitNum = Number.isFinite(limitNumRaw) ? Math.min(Math.max(1, limitNumRaw), 5000) : 1000;
+        const skip = (Number(page) - 1) * limitNum;
         const filter = {};
         if (status)
             filter.status = status;
@@ -278,7 +283,7 @@ const getAllHomepagePropertyRequests = (req, res) => __awaiter(void 0, void 0, v
         const propertyRequests = yield homepage_property_request_model_1.default.find(filter)
             .sort({ createdAt: -1 })
             .skip(skip)
-            .limit(Number(limit))
+            .limit(limitNum)
             .populate('assignedAgent', 'name email')
             .populate('createdByAgent', 'name email')
             .populate('assignedCompany', 'name');
@@ -288,9 +293,9 @@ const getAllHomepagePropertyRequests = (req, res) => __awaiter(void 0, void 0, v
             data: propertyRequests,
             pagination: {
                 page: Number(page),
-                limit: Number(limit),
+                limit: limitNum,
                 total,
-                pages: Math.ceil(total / Number(limit))
+                pages: Math.ceil(total / limitNum)
             }
         });
     }
